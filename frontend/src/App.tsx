@@ -50,6 +50,7 @@ const App: React.FC = () => {
               background: '#1e293b',
               color: '#fff',
               border: '1px solid #334155',
+              fontFamily: 'IranYekan, sans-serif',
             },
             success: {
               iconTheme: {

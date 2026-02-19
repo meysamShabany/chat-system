@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
-import type { Message, WSMessage, TypingStatus, UserStatus } from '@/types';
+import type { Message, WSMessage, TypingStatus, UserStatus, CallSignalData, Group } from '@/types';
 
 const WS_URL = import.meta.env.VITE_WS_URL || 'wss://chat.plnd.ir/ws';
 
@@ -8,8 +8,10 @@ export const useWebSocket = (token: string | null) => {
   const reconnectTimeout = useRef<NodeJS.Timeout | undefined>(undefined);
   const [isConnected, setIsConnected] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
+  const [groupMessages, setGroupMessages] = useState<Record<number, Message[]>>({});
   const [typingUsers, setTypingUsers] = useState<TypingStatus[]>([]);
   const [onlineUsers, setOnlineUsers] = useState<Map<number, UserStatus>>(new Map());
+  const [myGroups, setMyGroups] = useState<Group[]>([]);
 
   const connect = useCallback(() => {
     if (!token) return;
@@ -21,6 +23,13 @@ export const useWebSocket = (token: string | null) => {
       ws.current.onopen = () => {
         console.log('✅ WebSocket Connected');
         setIsConnected(true);
+        
+        // بعد از اتصال، درخواست join_groups بده
+        setTimeout(() => {
+          if (ws.current?.readyState === WebSocket.OPEN) {
+            ws.current.send(JSON.stringify({ type: 'join_groups' }));
+          }
+        }, 500);
       };
 
       ws.current.onmessage = (event) => {
@@ -29,7 +38,19 @@ export const useWebSocket = (token: string | null) => {
 
           switch (data.type) {
             case 'new_message':
+              // پیام خصوصی جدید
               setMessages((prev) => [...prev, data.data as Message]);
+              break;
+
+            case 'new_group_message':
+              // پیام گروهی جدید
+              const groupMsg = data.data as Message;
+              if (groupMsg.group_id) {
+                setGroupMessages((prev) => ({
+                  ...prev,
+                  [groupMsg.group_id!]: [...(prev[groupMsg.group_id!] || []), groupMsg]
+                }));
+              }
               break;
 
             case 'user_status':
@@ -50,6 +71,23 @@ export const useWebSocket = (token: string | null) => {
                   return prev.filter((u) => u.user_id !== typingData.user_id);
                 }
               });
+              break;
+
+            case 'call_signal':
+              // سیگنال WebRTC برای تماس
+              const signalData = data.data as CallSignalData;
+              // اینجا می‌توانید یک event منتشر کنید یا callback صدا بزنید
+              window.dispatchEvent(new CustomEvent('call_signal', { detail: signalData }));
+              break;
+
+            case 'read_receipt':
+              // تأیید خوانده شدن پیام
+              console.log('Read receipt:', data.data);
+              break;
+
+            case 'groups_joined':
+              // لیست گروه‌هایی که به آنها متصل شده‌ایم
+              console.log('Joined groups:', data.data);
               break;
           }
         } catch (error) {
@@ -89,35 +127,80 @@ export const useWebSocket = (token: string | null) => {
     };
   }, [connect]);
 
-  const sendMessage = useCallback((content: string) => {
+  const sendMessage = useCallback((content: string, receiver_id?: number, group_id?: number) => {
     if (ws.current?.readyState === WebSocket.OPEN) {
       ws.current.send(
         JSON.stringify({
           type: 'message',
           content,
+          receiver_id,
+          group_id,
+          message_type: 'text',
         })
       );
     }
   }, []);
 
-  const sendTypingStatus = useCallback((isTyping: boolean) => {
+  const sendTypingStatus = useCallback((isTyping: boolean, receiver_id?: number, group_id?: number) => {
     if (ws.current?.readyState === WebSocket.OPEN) {
       ws.current.send(
         JSON.stringify({
           type: 'typing',
           is_typing: isTyping,
+          receiver_id,
+          group_id,
         })
       );
     }
   }, []);
 
+  const sendCallSignal = useCallback((target_id: number, group_id: number | undefined, call_id: number, signal: any) => {
+    if (ws.current?.readyState === WebSocket.OPEN) {
+      ws.current.send(
+        JSON.stringify({
+          type: 'call_signal',
+          target_id,
+          group_id,
+          call_id,
+          signal,
+        })
+      );
+    }
+  }, []);
+
+  const sendReadReceipt = useCallback((message_id: number, receiver_id?: number, group_id?: number) => {
+    if (ws.current?.readyState === WebSocket.OPEN) {
+      ws.current.send(
+        JSON.stringify({
+          type: 'read_receipt',
+          message_id,
+          receiver_id,
+          group_id,
+        })
+      );
+    }
+  }, []);
+
+  const setGroupMessagesForGroup = useCallback((groupId: number, msgs: Message[]) => {
+    setGroupMessages((prev) => ({
+      ...prev,
+      [groupId]: msgs,
+    }));
+  }, []);
+
   return {
     isConnected,
     messages,
+    groupMessages,
     typingUsers,
     onlineUsers,
+    myGroups,
+    setMyGroups,
     sendMessage,
     sendTypingStatus,
+    sendCallSignal,
+    sendReadReceipt,
     setMessages,
+    setGroupMessages: setGroupMessagesForGroup,
   };
 };

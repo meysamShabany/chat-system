@@ -2,14 +2,15 @@ import React from 'react';
 import { useChatContext } from '@/context/ChatContext';
 import { useAuthContext } from '@/context/AuthContext';
 import { getInitials, getAvatarColor, formatRelativeTime } from '@/utils/helpers';
-import { Circle, X } from 'lucide-react';
+import { Circle, X, Users, Phone, Video } from 'lucide-react';
 
 interface UsersListProps {
   onClose?: () => void;
+  onStartCall?: (userId: number, isVideo: boolean) => void;
 }
 
-const UsersList: React.FC<UsersListProps> = ({ onClose }) => {
-  const { users, onlineUsers } = useChatContext();
+const UsersList: React.FC<UsersListProps> = ({ onClose, onStartCall }) => {
+  const { users, onlineUsers, setCurrentChat, currentChat } = useChatContext();
   const { user: currentUser } = useAuthContext();
 
   const sortedUsers = [...users]
@@ -21,6 +22,18 @@ const UsersList: React.FC<UsersListProps> = ({ onClose }) => {
       // بر اساس نام
       return a.full_name.localeCompare(b.full_name, 'fa');
     });
+
+  const handleUserClick = (user: any) => {
+    setCurrentChat({ type: 'private', id: user.id });
+    if (onClose) onClose();
+  };
+
+  const handleCallClick = (e: React.MouseEvent, userId: number, isVideo: boolean) => {
+    e.stopPropagation();
+    if (onStartCall) {
+      onStartCall(userId, isVideo);
+    }
+  };
 
   return (
     <div className="h-full bg-dark-900 border-l border-dark-800 flex flex-col shadow-xl md:shadow-none">
@@ -49,11 +62,17 @@ const UsersList: React.FC<UsersListProps> = ({ onClose }) => {
         {sortedUsers.map((user) => {
           const userStatus = onlineUsers.get(user.id);
           const isOnline = userStatus?.is_online ?? user.is_online;
+          const isSelected = currentChat?.type === 'private' && currentChat?.id === user.id;
 
           return (
             <div
               key={user.id}
-              className="flex items-center gap-2 sm:gap-3 p-3 sm:p-4 hover:bg-dark-800 transition-colors cursor-pointer border-b border-dark-800/50"
+              onClick={() => handleUserClick(user)}
+              className={`flex items-center gap-2 sm:gap-3 p-3 sm:p-4 transition-colors cursor-pointer border-b border-dark-800/50 ${
+                isSelected 
+                  ? 'bg-primary-600/20 hover:bg-primary-600/30' 
+                  : 'hover:bg-dark-800'
+              }`}
             >
               {/* Avatar */}
               <div className="relative flex-shrink-0">
@@ -82,6 +101,26 @@ const UsersList: React.FC<UsersListProps> = ({ onClose }) => {
                   </p>
                 )}
               </div>
+
+              {/* Call Buttons - فقط برای کاربران آنلاین */}
+              {isOnline && (
+                <div className="flex items-center gap-1 flex-shrink-0">
+                  <button
+                    onClick={(e) => handleCallClick(e, user.id, false)}
+                    className="p-1.5 hover:bg-primary-600 rounded-full transition-colors"
+                    title="تماس صوتی"
+                  >
+                    <Phone className="w-4 h-4 text-primary-400" />
+                  </button>
+                  <button
+                    onClick={(e) => handleCallClick(e, user.id, true)}
+                    className="p-1.5 hover:bg-primary-600 rounded-full transition-colors"
+                    title="تماس تصویری"
+                  >
+                    <Video className="w-4 h-4 text-primary-400" />
+                  </button>
+                </div>
+              )}
 
               {/* Status Badge */}
               {isOnline && (
